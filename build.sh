@@ -9,7 +9,7 @@ root=$(cd "$(dirname "$0")" && pwd)
 
 usage () {
 	sed -n '2,4p' "$0" | cut -c3- >&2
-	echo "Platforms: $(cd "$root/scripts" && ls | sed -n 's/\.sh$//p' | grep -vx 'common\|fetch\|recipe' | xargs)" >&2
+	echo "Platforms: $(cd "$root/scripts" && ls | sed -n 's/\.sh$//p' | grep -vx 'apple\|common\|fetch\|recipe' | xargs)" >&2
 	exit 1
 }
 
@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -ge 2 ] || usage
 platform=$1 arch=$2 library=$3
-case $platform in common|fetch|recipe) usage ;; esac
+case $platform in apple|common|fetch|recipe) usage ;; esac
 [ -f "$root/scripts/$platform.sh" ] || usage
 . "$root/scripts/$platform.sh"
 [[ " $archs " == *" $arch "* ]] || die "$platform has no $arch, only $archs"
@@ -43,7 +43,8 @@ mkdir -p "$prefix_dir" "$root/out"
 unset CC CXX CPATH LIBRARY_PATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
 toolchain
 export host
-export PKG_CONFIG_SYSROOT_DIR="$prefix_dir" PKG_CONFIG_LIBDIR="$prefix_dir/usr/local/lib/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$prefix_dir"
+export PKG_CONFIG_LIBDIR="$prefix_dir/usr/local/lib/pkgconfig${system_pkg_config:+:$system_pkg_config}"
 unset PKG_CONFIG_PATH
 
 # A library's licences in prefix/licenses/<name>, with those of the projects it vendors.
@@ -65,7 +66,8 @@ inputs () {
 	{
 		cat "$root/recipes/$1.sh" "$root/scripts/recipe.sh"
 		declare -f toolchain crossfile cmake_toolchain_file collect_licenses
-		for pin in $(pins $1) v_sdk v_ndk v_ndk_n v_gas_preprocessor v_llvm_mingw; do echo "$pin=${!pin}"; done
+		for pin in $(pins $1) v_sdk v_ndk v_ndk_n v_gas_preprocessor v_llvm_mingw v_zig; do echo "$pin=${!pin}"; done
+		cat "$root/patches/$1"/*.patch 2>/dev/null || true
 		for dep in ${!needs}; do cat "$prefix_dir/.built/$dep"; done
 	} | sha256 | cut -d' ' -f1
 }

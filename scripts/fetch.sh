@@ -1,9 +1,11 @@
-# fetch <name>: a library's pinned source in deps/<name>, fetched again when its pins change.
+# fetch <name>: a library's pinned source in deps/<name> with patches/<name>/*.patch applied, fetched again when
+# its pins or patches change.
 
-# <dir> <url> <commit>
+# <dir> <url> <commit> [folder...]
 clone_at () {
 	git init -q "$1"
-	git -C "$1" fetch -q --depth 1 "$2" "$3"
+	if [ $# -gt 3 ]; then git -C "$1" sparse-checkout set "${@:4}"; fi
+	git -C "$1" fetch -q --depth 1 ${4:+--filter=blob:none} "$2" "$3"
 	git -C "$1" checkout -q FETCH_HEAD
 	git -C "$1" submodule -q update --init --recursive
 }
@@ -16,10 +18,14 @@ unpack () {
 
 fetch () (
 	mkdir -p "$root/deps" && cd "$root/deps"
-	local pin source=
+	local pin patch source=
 	for pin in $(pins $1); do source+="$pin=${!pin}"$'\n'; done
+	for patch in "$root/patches/$1"/*.patch; do
+		[ -f "$patch" ] || continue
+		source+="${patch##*/} $(sha256 <"$patch" | cut -d' ' -f1)"$'\n'
+	done
 	if [ -d "$1" ] && [ "$(cat "$1/.source" 2>/dev/null)"$'\n' != "$source" ]; then
-		msg "$1's pin changed"
+		msg "$1's pins or patches changed"
 		rm -rf "$1"
 	fi
 	[ -d "$1" ] && return
@@ -33,6 +39,11 @@ fetch () (
 			git -C $1.part fetch -q --depth 1 https://github.com/ThePotato97/AIOStreams $v_atmos_render
 			git -C $1.part checkout -q FETCH_HEAD
 			;;
+		angle)
+			clone_at $1.part https://github.com/WebKit/WebKit $v_angle Source/ThirdParty/ANGLE Configurations Tools/ccache
+			# Licences are read from the top of a library's folder.
+			cp $1.part/Source/ThirdParty/ANGLE/LICENSE $1.part/
+			;;
 		dav1d) clone_at $1.part https://github.com/videolan/dav1d $v_dav1d ;;
 		dovi) clone_at $1.part https://github.com/quietvoid/dovi_tool $v_dovi ;;
 		ffmpeg) clone_at $1.part https://github.com/ThePotato97/FFmpeg $v_ffmpeg ;;
@@ -42,6 +53,7 @@ fetch () (
 		harfbuzz) unpack $1.part J https://github.com/harfbuzz/harfbuzz/releases/download/$v_harfbuzz/harfbuzz-$v_harfbuzz.tar.xz ;;
 		lcms2) unpack $1.part z https://github.com/mm2/Little-CMS/releases/download/lcms$v_lcms2/lcms2-$v_lcms2.tar.gz ;;
 		libass) clone_at $1.part https://github.com/AIOStreams/libass $v_libass ;;
+		libdisplay-info) clone_at $1.part https://gitlab.freedesktop.org/emersion/libdisplay-info.git $v_libdisplay_info ;;
 		libiconv) unpack $1.part z https://ftp.gnu.org/pub/gnu/libiconv/libiconv-$v_libiconv.tar.gz ;;
 		libplacebo) clone_at $1.part https://github.com/ThePotato97/Libplacebo $v_libplacebo ;;
 		libxml2) unpack $1.part z https://gitlab.gnome.org/GNOME/libxml2/-/archive/v$v_libxml2/libxml2-v$v_libxml2.tar.gz ;;
@@ -74,6 +86,10 @@ fetch () (
 		zlib) unpack $1.part J https://github.com/madler/zlib/releases/download/v$v_zlib/zlib-$v_zlib.tar.xz ;;
 		*) die "No source for $1" ;;
 	esac
+	for patch in "$root/patches/$1"/*.patch; do
+		[ -f "$patch" ] || continue
+		patch -d $1.part -p1 -s <"$patch"
+	done
 	printf %s "$source" >"$1.part/.source"
 	mv "$1.part" "$1"
 )
@@ -83,6 +99,7 @@ pins () {
 		freetype2) echo v_freetype ;;
 		shaderc) echo v_shaderc v_glslang v_spirv_tools v_spirv_headers ;;
 		spirv-cross) echo v_vulkan ;;
+		droid-sans-fallback) ;;
 		*) echo v_${1//-/_} ;;
 	esac
 }
