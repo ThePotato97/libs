@@ -17,7 +17,10 @@ native=$(cargo rustc --release --locked --lib --target $target --crate-type stat
 	-C panic=abort --print native-static-libs 2>&1 | ${SED:-sed} -n 's/.*native-static-libs: //p' | tail -1)
 # The unwinder links in: llvm-mingw's libunwind.dll isn't shipped. -static-libgcc has clang link it
 # statically (a plain -lunwind, even inside -Bstatic, leaves its driver's own import in place).
-[ $platform = windows ] && native=$(echo "$native" | ${SED:-sed} 's/-lunwind/-static-libgcc/')
+# Always on Windows, whether or not this Rust lists -lunwind among its native libraries.
+[ $platform = windows ] && native="$(echo "$native" | ${SED:-sed} 's/-lunwind//') -static-libgcc"
+# What the link will take, in the build's log.
+echo "atmos-render native libraries: $native"
 mkdir -p "$dest/lib/pkgconfig" "$dest/include"
 cp target/$target/release/libatmos_render.a "$dest/lib/"
 cp include/atmos_objects.h include/atmos_render.h "$dest/include/"
